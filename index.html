@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>$NUKECOIN - Nuclear Impact Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
+        body { font-family: 'Courier Prime', monospace; }
+        @keyframes scan { 0% { transform: translateY(-100%); } 100% { transform: translateY(100%); } }
+        @keyframes glitch { 0%, 100% { transform: translate(0); } 20% { transform: translate(-3px, 3px); } 40% { transform: translate(-3px, -3px); } 60% { transform: translate(3px, 3px); } 80% { transform: translate(3px, -3px); } }
+        @keyframes glow { 0%, 100% { text-shadow: 0 0 10px #00ffff, 0 0 20px #ff00ff, 0 0 40px #00ffff, 0 0 80px #ff00ff; } 50% { text-shadow: 0 0 20px #00ffff, 0 0 40px #ff00ff, 0 0 80px #00ffff, 0 0 120px #ff00ff; } }
+        @keyframes fall { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(100vh); opacity: 0; } }
+        .scanline { background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.15) 0px, transparent 2px); animation: scan 8s linear infinite; }
+        .grid-bg { background-image: repeating-linear-gradient(0deg, rgba(0,255,255,0.02) 0px, transparent 3px), repeating-linear-gradient(90deg, rgba(255,0,255,0.02) 0px, transparent 3px); }
+    </style>
+</head>
+<body class="bg-black text-white overflow-x-hidden">
+    <div id="app"></div>
+
+```
+<script type="module">
+    const { useState, useEffect, useRef } = React;
+    
+    function NukeCoin() {
+        const [timeElapsed, setTimeElapsed] = useState(0);
+        const [isRunning, setIsRunning] = useState(false);
+        const [phase, setPhase] = useState('ready');
+        const [glitchEffect, setGlitchEffect] = useState(false);
+        const [shakeIntensity, setShakeIntensity] = useState(0);
+        const [deaths, setDeaths] = useState(0);
+        const [score, setScore] = useState(0);
+        const [combo, setCombo] = useState(0);
+        const [lastImpactTime, setLastImpactTime] = useState(0);
+        const [achievements, setAchievements] = useState([]);
+        const [geiger, setGeiger] = useState(0);
+        const [empActive, setEmpActive] = useState(false);
+        const [newAchievement, setNewAchievement] = useState(null);
+        const audioContextRef = useRef(null);
+
+        const targets = [
+            { name: 'LA', x: 120, y: 280, impactTime: 2, color: '#ff00ff', yield: '500KT', pop: 4000000 },
+            { name: 'DEN', x: 280, y: 220, impactTime: 3, color: '#00ffff', yield: '750KT', pop: 700000 },
+            { name: 'NYC', x: 520, y: 180, impactTime: 4, color: '#ffff00', yield: '1MT', pop: 8500000 },
+            { name: 'CHI', x: 380, y: 190, impactTime: 2.5, color: '#ff0080', yield: '800KT', pop: 2700000 },
+            { name: 'HOU', x: 300, y: 340, impactTime: 3.5, color: '#00ff80', yield: '600KT', pop: 2300000 },
+            { name: 'SEA', x: 80, y: 120, impactTime: 2.2, color: '#8000ff', yield: '550KT', pop: 750000 },
+            { name: 'MIA', x: 480, y: 370, impactTime: 4.2, color: '#ff8000', yield: '700KT', pop: 450000 },
+            { name: 'PHX', x: 160, y: 300, impactTime: 2.8, color: '#80ff00', yield: '650KT', pop: 1700000 }
+        ];
+
+        const achievementList = {
+            FIRST_STRIKE: { name: "FIRST STRIKE", desc: "Complete launch", icon: "🚀" },
+            MEGA_DEATH: { name: "MEGA DEATH", desc: "5M+ casualties", icon: "💀" },
+            COMBO_MASTER: { name: "COMBO MASTER", desc: "3x combo", icon: "⚡" },
+            APOCALYPSE: { name: "APOCALYPSE", desc: "20M+ casualties", icon: "🔥" }
+        };
+
+        const playExplosion = () => {
+            if (!audioContextRef.current) audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+            const ctx = audioContextRef.current;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.frequency.value = 100;
+            osc.type = 'sawtooth';
+            gain.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 1);
+        };
+
+        const unlockAchievement = (key) => {
+            if (!achievements.includes(key)) {
+                setAchievements(a => [...a, key]);
+                setNewAchievement(achievementList[key]);
+                setTimeout(() => setNewAchievement(null), 3000);
+            }
+        };
+
+        useEffect(() => {
+            if (!isRunning) return;
+            const interval = setInterval(() => {
+                setTimeElapsed(prev => {
+                    const newTime = prev + 0.1;
+                    setGeiger(Math.min(newTime * 5, 100));
+                    targets.forEach(t => {
+                        if (Math.abs(newTime - t.impactTime) < 0.1) {
+                            setPhase('impact');
+                            setGlitchEffect(true);
+                            setShakeIntensity(25);
+                            setEmpActive(true);
+                            playExplosion();
+                            setDeaths(d => d + t.pop);
+                            if (newTime - lastImpactTime < 1) {
+                                setCombo(c => c + 1);
+                                setScore(s => s + t.pop * (combo + 1));
+                            } else {
+                                setCombo(1);
+                                setScore(s => s + t.pop);
+                            }
+                            setLastImpactTime(newTime);
+                            setTimeout(() => { setGlitchEffect(false); setShakeIntensity(0); setEmpActive(false); }, 400);
+                        }
+                    });
+                    if (newTime >= 2 && phase === 'ready') setPhase('launch');
+                    if (newTime >= 8) { setPhase('aftermath'); setIsRunning(false); unlockAchievement('FIRST_STRIKE'); }
+                    return newTime;
+                });
+            }, 100);
+            return () => clearInterval(interval);
+        }, [isRunning, phase, combo, lastImpactTime]);
+
+        useEffect(() => {
+            if (deaths > 5000000) unlockAchievement('MEGA_DEATH');
+            if (deaths > 20000000) unlockAchievement('APOCALYPSE');
+            if (combo >= 3) unlockAchievement('COMBO_MASTER');
+        }, [deaths, combo]);
+
+        const startSimulation = () => { setTimeElapsed(0); setPhase('ready'); setIsRunning(true); setDeaths(0); setScore(0); setCombo(0); setGeiger(0); };
+        const resetSimulation = () => { setTimeElapsed(0); setPhase('ready'); setIsRunning(false); setDeaths(0); setScore(0); setCombo(0); setGeiger(0); };
+        const getBlast = (t) => timeElapsed < t.impactTime ? 0 : Math.min((timeElapsed - t.impactTime) * 45, 90);
+        const getShock = (t) => timeElapsed < t.impactTime ? 0 : Math.min((timeElapsed - t.impactTime) * 60, 150);
+
+        return React.createElement('div', {
+            className: 'w-full min-h-screen p-4 grid-bg relative',
+            style: {
+                transform: shakeIntensity > 0 ? `translate(${Math.random() * shakeIntensity - shakeIntensity/2}px, ${Math.random() * shakeIntensity - shakeIntensity/2}px)` : 'none',
+                filter: empActive ? 'contrast(1.5) brightness(1.2)' : 'none'
+            }
+        },
+            React.createElement('div', { className: 'fixed inset-0 pointer-events-none opacity-10 scanline' }),
+            glitchEffect && React.createElement('div', { className: 'fixed inset-0 bg-red-500 opacity-40 pointer-events-none' }),
+            
+            React.createElement('div', { className: 'max-w-7xl mx-auto relative z-10' },
+                React.createElement('div', { className: 'text-center mb-6' },
+                    React.createElement('h1', {
+                        className: 'text-5xl md:text-7xl font-bold mb-2',
+                        style: { animation: glitchEffect ? 'glitch 0.3s infinite' : 'glow 2s ease-in-out infinite' }
+                    },
+                        React.createElement('span', { className: 'text-cyan-400' }, '$'),
+                        React.createElement('span', { className: 'text-red-500' }, 'NUKE'),
+                        React.createElement('span', { className: 'text-yellow-400' }, 'COIN')
+                    ),
+                    React.createElement('p', { className: 'text-cyan-300 text-sm tracking-widest' }, 'MUTUAL ASSURED DESTRUCTION'),
+                    React.createElement('p', { className: 'text-pink-400 text-xs animate-pulse mt-2' }, '[ FIRST STRIKE PROTOCOL ACTIVE ]')
+                ),
+
+                React.createElement('div', { className: 'grid grid-cols-2 md:grid-cols-4 gap-3 mb-6' },
+                    React.createElement('div', { className: 'border-2 border-green-400 bg-black p-3', style: { boxShadow: '0 0 20px rgba(0,255,0,0.3)' } },
+                        React.createElement('div', { className: 'text-green-400 text-xs' }, 'SCORE'),
+                        React.createElement('div', { className: 'text-2xl font-bold text-green-400' }, `${(score/1000).toFixed(0)}K`)
+                    ),
+                    React.createElement('div', { className: 'border-2 border-red-400 bg-black p-3', style: { boxShadow: '0 0 20px rgba(255,0,0,0.3)' } },
+                        React.createElement('div', { className: 'text-red-400 text-xs' }, 'CASUALTIES'),
+                        React.createElement('div', { className: 'text-2xl font-bold text-red-400' }, `${(deaths/1000000).toFixed(1)}M`)
+                    ),
+                    React.createElement('div', { className: 'border-2 border-purple-400 bg-black p-3', style: { boxShadow: '0 0 20px rgba(128,0,255,0.3)' } },
+                        React.createElement('div', { className: 'text-purple-400 text-xs' }, 'COMBO'),
+                        React.createElement('div', { className: 'text-2xl font-bold text-purple-400' }, `x${combo}`)
+                    ),
+                    React.createElement('div', { className: 'border-2 border-orange-400 bg-black p-3', style: { boxShadow: '0 0 20px rgba(255,128,0,0.3)' } },
+                        React.createElement('div', { className: 'text-orange-400 text-xs' }, 'RADIATION'),
+                        React.createElement('div', { className: 'text-2xl font-bold text-orange-400' }, `${geiger.toFixed(0)}%`)
+                    )
+                ),
+
+                React.createElement('div', { className: 'flex gap-4 justify-center mb-6' },
+                    React.createElement('button', {
+                        onClick: startSimulation,
+                        disabled: isRunning,
+                        className: 'px-12 py-5 border-4 bg-black disabled:opacity-50 font-bold text-3xl',
+                        style: {
+                            borderColor: isRunning ? '#666' : '#ff0000',
+                            boxShadow: isRunning ? 'none' : '0 0 40px rgba(255,0,0,0.8)',
+                            color: isRunning ? '#666' : '#ff0000',
+                            textShadow: isRunning ? 'none' : '0 0 20px #ff0000'
+                        }
+                    }, 'NUKE'),
+                    React.createElement('button', {
+                        onClick: resetSimulation,
+                        className: 'px-8 py-5 border-4 border-cyan-500 bg-black font-bold text-xl',
+                        style: { boxShadow: '0 0 20px rgba(0,255,255,0.5)', color: '#00ffff' }
+                    }, 'RESET')
+                ),
+
+                React.createElement('div', { className: 'grid grid-cols-3 gap-3 mb-6' },
+                    React.createElement('div', { className: 'border-4 border-red-500 bg-black p-3' },
+                        React.createElement('div', { className: 'text-red-400 text-xs' }, 'TIME'),
+                        React.createElement('div', { className: 'text-4xl font-bold text-red-500' }, timeElapsed.toFixed(1))
+                    ),
+                    React.createElement('div', { className: 'border-4 border-yellow-500 bg-black p-3' },
+                        React.createElement('div', { className: 'text-yellow-400 text-xs' }, 'PHASE'),
+                        React.createElement('div', { className: 'text-3xl font-bold', style: { color: phase === 'impact' ? '#ff0000' : '#ffff00' } },
+                            phase === 'ready' ? 'ARMED' : phase === 'launch' ? 'LIVE' : phase === 'impact' ? 'HIT' : 'END'
+                        )
+                    ),
+                    React.createElement('div', { className: 'border-4 border-cyan-500 bg-black p-3' },
+                        React.createElement('div', { className: 'text-cyan-400 text-xs' }, 'HITS'),
+                        React.createElement('div', { className: 'text-4xl font-bold text-cyan-500' }, `${targets.filter(t => timeElapsed >= t.impactTime).length}/${targets.length}`)
+                    )
+                ),
+
+                React.createElement('div', { 
+                    className: 'border-8 mb-6',
+                    style: { 
+                        borderColor: phase === 'impact' ? '#ff0000' : '#8000ff',
+                        boxShadow: `0 0 60px ${phase === 'impact' ? 'rgba(255,0,0,0.8)' : 'rgba(128,0,255,0.6)'}`
+                    }
+                },
+                    React.createElement('svg', { className: 'w-full', viewBox: '0 0 600 400' },
+                        React.createElement('defs', null,
+                            React.createElement('filter', { id: 'glow' },
+                                React.createElement('feGaussianBlur', { stdDeviation: '4' })
+                            ),
+                            React.createElement('pattern', { id: 'grid', width: '30', height: '30', patternUnits: 'userSpaceOnUse' },
+                                React.createElement('path', { d: 'M 30 0 L 0 0 0 30', fill: 'none', stroke: 'rgba(0,255,255,0.15)' })
+                            )
+                        ),
+                        React.createElement('rect', { width: '600', height: '400', fill: 'url(#grid)' }),
+                        React.createElement('path', {
+                            d: 'M 75 125 L 90 115 L 120 108 L 160 103 L 205 103 L 250 112 L 295 135 L 343 183 L 393 242 L 433 262 L 473 250 L 513 207 L 540 162 L 552 114 L 550 82 L 523 28 L 473 1 L 413 37 L 363 111 L 320 189 L 280 251 L 235 302 L 190 335 L 145 350 L 100 347 L 61 326 L 40 287 L 35 231 L 52 148 L 72 111 Z M 515 345 L 498 363 L 473 373 L 443 375 L 415 369 L 395 355 L 383 333 L 378 292 L 383 265 L 395 242 L 415 226 L 443 218 L 473 218 L 498 226 L 515 242 L 525 278 L 525 292 L 520 320 Z',
+                            fill: 'none',
+                            stroke: '#00ffff',
+                            strokeWidth: '4',
+                            filter: 'url(#glow)'
+                        }),
+                        targets.map((t, i) => {
+                            const r = getBlast(t);
+                            const s = getShock(t);
+                            return React.createElement('g', { key: i },
+                                s > 0 && React.createElement('circle', { cx: t.x, cy: t.y, r: s, fill: 'none', stroke: t.color, strokeWidth: '3', opacity: Math.max(0.8 - s/150, 0), filter: 'url(#glow)' }),
+                                r > 0 && React.createElement('circle', { cx: t.x, cy: t.y, r: r, fill: t.color, opacity: '0.6', filter: 'url(#glow)' }),
+                                r > 0 && React.createElement('circle', { cx: t.x, cy: t.y, r: r * 0.3, fill: 'white', opacity: '0.9' }),
+                                timeElapsed < t.impactTime && React.createElement('g', null,
+                                    React.createElement('circle', { cx: t.x, cy: t.y, r: '12', fill: 'none', stroke: t.color, strokeWidth: '3' },
+                                        React.createElement('animate', { attributeName: 'r', from: '12', to: '25', dur: '1.5s', repeatCount: 'indefinite' }),
+                                        React.createElement('animate', { attributeName: 'opacity', from: '0.8', to: '0', dur: '1.5s', repeatCount: 'indefinite' })
+                                    )
+                                ),
+                                React.createElement('text', { x: t.x, y: t.y - 30, fill: t.color, fontSize: '16', fontWeight: 'bold', textAnchor: 'middle', filter: 'url(#glow)' }, t.name)
+                            );
+                        })
+                    )
+                ),
+
+                React.createElement('div', { className: 'grid grid-cols-4 gap-3' },
+                    targets.map((t, i) => React.createElement('div', {
+                        key: i,
+                        className: 'border-2 bg-black p-3',
+                        style: { borderColor: t.color, boxShadow: timeElapsed >= t.impactTime ? `0 0 30px ${t.color}` : `0 0 10px ${t.color}40` }
+                    },
+                        React.createElement('div', { className: 'text-xl font-bold', style: { color: t.color } }, t.name),
+                        React.createElement('div', { className: 'text-xs text-gray-400' }, t.yield),
+                        React.createElement('div', { className: 'text-sm font-mono mt-2' },
+                            timeElapsed >= t.impactTime 
+                                ? React.createElement('span', { className: 'text-red-500 font-bold animate-pulse' }, '████ ELIMINATED')
+                                : React.createElement('span', { style: { color: t.color } }, '░░░░ LOCKED')
+                        )
+                    ))
+                )
+            )
+        );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('app'));
+    root.render(React.createElement(NukeCoin));
+</script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+```
+
+</body>
+</html>
